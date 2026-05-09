@@ -1,0 +1,970 @@
+import 'package:flutter/material.dart';
+import 'package:google_fonts/google_fonts.dart';
+import 'package:provider/provider.dart';
+import 'package:smm_power_solutions/models/product_model.dart';
+import 'package:smm_power_solutions/services/product_service.dart';
+import 'package:smm_power_solutions/models/wishlist_model.dart';
+import 'package:smm_power_solutions/home/product.dart';
+import '../home/theme_mode_provider.dart';
+import 'package:shimmer/shimmer.dart';
+import 'package:smm_power_solutions/home/product_size_selection_bottom_sheet.dart';
+import 'dart:async';
+import 'package:smm_power_solutions/widgets/optimized_image.dart';
+import 'package:smm_power_solutions/services/image_cache_service.dart';
+import 'package:smm_power_solutions/services/image_preloader_service.dart';
+
+class CategoryProductsScreen extends StatefulWidget {
+  final String categoryTitle;
+  final String categoryId;
+
+  const CategoryProductsScreen({
+    super.key,
+    required this.categoryTitle,
+    required this.categoryId,
+  });
+
+  @override
+  State<CategoryProductsScreen> createState() => _CategoryProductsScreenState();
+}
+
+class _CategoryProductsScreenState extends State<CategoryProductsScreen> {
+  final List<Product> _allProducts = [];
+  List<Product> _displayedProducts = [];
+  bool _isLoading = true;
+  bool _isLoadingMore = false;
+  String? _errorMessage;
+  int _offset = 0;
+  final int _loadAllLimit = 999999999;
+  bool _hasMore = false;
+  final ScrollController _scrollController = ScrollController();
+  final TextEditingController _searchController = TextEditingController();
+  String _searchQuery = '';
+
+  // Search overlay functionality
+  final FocusNode _searchFocusNode = FocusNode();
+  List<Product> _searchSuggestions = [];
+  OverlayEntry? _overlayEntry;
+  bool _showSuggestions = false;
+  Timer? _debounce;
+
+  @override
+  void initState() {
+    super.initState();
+    _fetchCategoryProducts(initialLoad: true);
+    _scrollController.addListener(_onScroll);
+    _searchController.addListener(_onSearchChanged);
+    _searchFocusNode.addListener(_onFocusChange);
+    
+    // Preload category images
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      ImagePreloaderService().preloadCategoryImages(widget.categoryId);
+    });
+  }
+
+  @override
+  void dispose() {
+    _removeOverlay(); // FIRST
+    _debounce?.cancel();
+    _scrollController.dispose();
+    _searchController.dispose();
+    _searchFocusNode.dispose();
+    super.dispose();
+  }
+
+  void _onFocusChange() {
+    if (!mounted) return;
+    if (_searchFocusNode.hasFocus && _searchController.text.isNotEmpty) {
+      _showSuggestionsOverlay();
+    } else {
+      _removeOverlay();
+    }
+  }
+
+  void _onSearchChanged() {
+    if (!mounted) return;
+    setState(() {
+      _searchQuery = _searchController.text.toLowerCase();
+    });
+
+    // Handle search suggestions
+    if (_searchController.text.isEmpty) {
+      _removeOverlay();
+      _filterAndDisplayProducts();
+      return;
+    }
+
+    _performSearchSuggestions(_searchController.text);
+
+    if (_searchFocusNode.hasFocus) {
+      _showSuggestionsOverlay();
+    }
+
+    // Debounce the actual search filtering
+    if (_debounce?.isActive ?? false) _debounce!.cancel();
+    _debounce = Timer(const Duration(milliseconds: 500), () {
+      if (mounted) {
+        _filterAndDisplayProducts();
+      }
+    });
+  }
+
+  void _showSuggestionsOverlay() {
+    if (!mounted) return;
+    _removeOverlay();
+
+    final renderBox = context.findRenderObject() as RenderBox;
+    final size = renderBox.size;
+    final offset = renderBox.localToGlobal(Offset.zero);
+
+    _overlayEntry = OverlayEntry(
+      builder:
+          (context) => Positioned(
+            left: offset.dx,
+            top: offset.dy + size.height + 5,
+            width: size.width,
+            child: Material(
+              elevation: 4.0,
+              child: Container(
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.of(context).size.height * 0.4,
+                ),
+                decoration: BoxDecoration(
+                  color: Theme.of(context).scaffoldBackgroundColor,
+                  borderRadius: BorderRadius.circular(8.0),
+                  boxShadow: [
+                    BoxShadow(color: const Color(0x1F1A1A1A), blurRadius: 4.0),
+                  ],
+                ),
+                child:
+                    _searchSuggestions.isEmpty
+                        ? Padding(
+                          padding: EdgeInsets.all(16.0),
+                          child: Text(
+                            'No suggestions found',
+                            style: GoogleFonts.poppins(),
+                          ),
+                        )
+                        : ListView.builder(
+                          padding: EdgeInsets.zero,
+                          shrinkWrap: true,
+                          itemCount: _searchSuggestions.length,
+                          itemBuilder: (context, index) {
+                            final product = _searchSuggestions[index];
+                            return ListTile(
+                              leading: SizedBox(
+                                width: 40,
+                                height: 40,
+                                child: AspectRatio(
+                                  aspectRatio: 1.0,
+                                  child: OptimizedImage(
+                                    imageUrl: _getEffectiveImageUrl(product.imageUrl),
+                                    fit: BoxFit.contain,
+                                  ),
+                                ),
+                              ),
+                              title: Text(
+                                product.title,
+                                style: GoogleFonts.poppins(),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              subtitle: Text(
+                                product.subtitle,
+                                style: GoogleFonts.poppins(fontSize: 12),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              onTap: () {
+                                if (!mounted) return;
+                                _searchController.text = product.title;
+                                _removeOverlay();
+                                _searchFocusNode.unfocus();
+                                _filterAndDisplayProducts();
+                              },
+                            );
+                          },
+                        ),
+              ),
+            ),
+          ),
+    );
+
+    Overlay.of(context).insert(_overlayEntry!);
+    if (mounted) {
+      setState(() {
+        _showSuggestions = true;
+      });
+    }
+  }
+
+  void _removeOverlay() {
+    if (_overlayEntry != null && _overlayEntry!.mounted) {
+      _overlayEntry!.remove();
+    }
+    _overlayEntry = null;
+    _showSuggestions = false;
+  }
+
+  void _performSearchSuggestions(String query) {
+    if (!mounted) return;
+    if (query.isEmpty) {
+      setState(() {
+        _searchSuggestions = [];
+      });
+      return;
+    }
+
+    try {
+      // Filter from the current category products instead of all products
+      List<Product> results =
+          _allProducts
+              .where(
+                (product) =>
+                    product.title.toLowerCase().contains(query.toLowerCase()) ||
+                    product.subtitle.toLowerCase().contains(
+                      query.toLowerCase(),
+                    ) ||
+                    product.category.toLowerCase().contains(
+                      query.toLowerCase(),
+                    ),
+              )
+              .toList();
+
+      if (mounted) {
+        setState(() {
+          _searchSuggestions = results.take(5).toList();
+        });
+      }
+
+      // Update overlay if it's visible
+      if (_showSuggestions && _overlayEntry != null) {
+        _overlayEntry!.markNeedsBuild();
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _searchSuggestions = [];
+        });
+      }
+      debugPrint('Search suggestions error: $e');
+    }
+  }
+
+  // Add this method for showing size selection bottom sheet
+  void _showSizeSelectionBottomSheet(
+    BuildContext context,
+    Product product,
+    bool isDarkMode,
+  ) {
+    if (!mounted) return;
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (context) {
+        return ProductSizeSelectionBottomSheet(
+          product: product,
+          isDarkMode: isDarkMode,
+        );
+      },
+    );
+  }
+
+  String _getEffectiveImageUrl(String rawImageUrl) {
+    if (rawImageUrl.isEmpty ||
+        rawImageUrl == 'https://sgserp.in/erp/api/' ||
+        (Uri.tryParse(rawImageUrl)?.isAbsolute != true &&
+            !rawImageUrl.startsWith('assets/'))) {
+      return ProductService.getRandomValidImageUrl();
+    }
+    return rawImageUrl;
+  }
+
+  void _preloadNextImages() {
+    final int currentLastIndex = _displayedProducts.length - 1;
+    final int preloadStartIndex = currentLastIndex + 1;
+    final int preloadEndIndex = (preloadStartIndex + 5).clamp(0, _allProducts.length - 1);
+    
+    for (int i = preloadStartIndex; i <= preloadEndIndex; i++) {
+      if (i < _allProducts.length) {
+        final product = _allProducts[i];
+        final imageUrl = _getEffectiveImageUrl(product.imageUrl);
+        if (imageUrl.startsWith('http')) {
+          // Trigger caching in background
+          ImageCacheService().preloadImages([imageUrl]);
+        }
+      }
+    }
+  }
+
+  void _onScroll() {
+    if (!mounted ||
+        !_hasMore ||
+        _isLoadingMore ||
+        _isLoading ||
+        _searchQuery.isNotEmpty) {
+      return;
+    }
+    
+    // Preload images when user is near the end
+    if (_scrollController.position.pixels >=
+        _scrollController.position.maxScrollExtent * 0.7) {
+      _preloadNextImages();
+    }
+    
+    if (_scrollController.position.pixels >=
+        _scrollController.position.maxScrollExtent * 0.9) {
+      _loadMoreProducts();
+    }
+  }
+
+  void _filterAndDisplayProducts() {
+    if (!mounted) return;
+    if (_searchQuery.isEmpty) {
+      _displayedProducts = List.from(_allProducts);
+    } else {
+      _displayedProducts =
+          _allProducts
+              .where(
+                (product) =>
+                    product.title.toLowerCase().contains(_searchQuery) ||
+                    product.subtitle.toLowerCase().contains(_searchQuery) ||
+                    product.category.toLowerCase().contains(_searchQuery),
+              )
+              .toList();
+    }
+    _isLoadingMore = false;
+  }
+
+  Future<void> _fetchCategoryProducts({bool initialLoad = false}) async {
+    if (initialLoad) {
+      if (!mounted) return;
+      setState(() {
+        _isLoading = true;
+        _errorMessage = null;
+        _offset = 0;
+        _allProducts.clear();
+        _displayedProducts.clear();
+        _hasMore = true;
+      });
+    }
+
+    try {
+      final Map<String, dynamic> result =
+          await ProductService.fetchProductsByCategory(
+            widget.categoryId,
+            offset: initialLoad ? 0 : _offset,
+            limit: _loadAllLimit,
+          );
+
+      final List<Product> fetchedProducts = result['products'];
+      final bool fetchedHasMore = result['hasMore'];
+
+      if (mounted) {
+        setState(() {
+          _allProducts.addAll(fetchedProducts);
+          _offset += fetchedProducts.length;
+          _hasMore = fetchedHasMore;
+          _isLoading = false;
+          _isLoadingMore = false;
+          _filterAndDisplayProducts();
+        });
+        
+        // Preload images for the first batch of products
+        final List<String> imageUrls = fetchedProducts
+            .take(10)
+            .map((p) => _getEffectiveImageUrl(p.imageUrl))
+            .where((url) => url.startsWith('http'))
+            .toList();
+        ImageCacheService().preloadImages(imageUrls);
+      }
+    } catch (e) {
+      debugPrint(
+        'Error fetching products for category ${widget.categoryTitle} (ID: ${widget.categoryId}): $e',
+      );
+      if (mounted) {
+        setState(() {
+          _errorMessage =
+              'Failed to load products. Please try again later. ($e)';
+          _isLoading = false;
+          _isLoadingMore = false;
+        });
+      }
+    }
+  }
+
+  void _loadMoreProducts() async {
+    if (!_hasMore || _isLoadingMore || _searchQuery.isNotEmpty || !mounted) {
+      return;
+    }
+
+    setState(() {
+      _isLoadingMore = true;
+    });
+
+    await Future.delayed(const Duration(milliseconds: 500));
+
+    if (!mounted) return;
+
+    try {
+      final Map<String, dynamic> result =
+          await ProductService.fetchProductsByCategory(
+            widget.categoryId,
+            offset: _offset,
+            limit: 10,
+          );
+
+      final List<Product> fetchedProducts = result['products'];
+      final bool fetchedHasMore = result['hasMore'];
+
+      if (mounted) {
+        setState(() {
+          _allProducts.addAll(fetchedProducts);
+          _offset += fetchedProducts.length;
+          _hasMore = fetchedHasMore;
+          _isLoadingMore = false;
+          _filterAndDisplayProducts();
+        });
+        
+        // Preload images for newly loaded products
+        final List<String> imageUrls = fetchedProducts
+            .map((p) => _getEffectiveImageUrl(p.imageUrl))
+            .where((url) => url.startsWith('http'))
+            .toList();
+        ImageCacheService().preloadImages(imageUrls);
+      }
+    } catch (e) {
+      debugPrint(
+        'Error loading more products for category ${widget.categoryTitle} (ID: ${widget.categoryId}): $e',
+      );
+      if (mounted) {
+        setState(() {
+          _errorMessage =
+              'Failed to load more products. Please try again later. ($e)';
+          _isLoadingMore = false;
+        });
+      }
+    }
+  }
+
+  Widget _buildSearchBar(bool isDarkMode) {
+    final Color searchBarFillColor =
+        isDarkMode ? Colors.grey[800]! : Colors.white;
+    final Color hintTextColor = isDarkMode ? Colors.white70 : Colors.grey[600]!;
+    final Color prefixIconColor =
+        isDarkMode ? Colors.white70 : const Color(0xff39C048);
+    final Color suffixIconColor = isDarkMode ? Colors.white70 : Colors.grey;
+    final Color textColor = isDarkMode ? Colors.white : const Color(0xff1A1A1A);
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 8.0),
+      child: TextField(
+        controller: _searchController,
+        focusNode: _searchFocusNode,
+        decoration: InputDecoration(
+          hintText: 'Search products in ${widget.categoryTitle}...',
+          hintStyle: GoogleFonts.poppins(color: hintTextColor),
+          prefixIcon: Icon(Icons.search, color: prefixIconColor),
+          suffixIcon:
+              _searchController.text.isNotEmpty
+                  ? IconButton(
+                    icon: Icon(Icons.clear, color: suffixIconColor),
+                    onPressed: () {
+                      if (!mounted) return;
+                      _searchController.clear();
+                      _removeOverlay();
+                      _filterAndDisplayProducts();
+                    },
+                  )
+                  : null,
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(8),
+            borderSide: BorderSide.none,
+          ),
+          filled: true,
+          fillColor: searchBarFillColor,
+          contentPadding: const EdgeInsets.symmetric(
+            vertical: 12.0,
+            horizontal: 16.0,
+          ),
+        ),
+        style: GoogleFonts.poppins(fontSize: 14, color: textColor),
+        onSubmitted: (value) {
+          if (!mounted) return;
+          _removeOverlay();
+          _searchFocusNode.unfocus();
+          _filterAndDisplayProducts();
+        },
+      ),
+    );
+  }
+
+  // Updated shimmer effect to match trending_products_screen style
+  Widget _buildShimmerGrid(bool isDarkMode) {
+    final orientation = MediaQuery.of(context).orientation;
+    final isTablet = MediaQuery.of(context).size.shortestSide >= 600;
+
+    // Determine crossAxisCount and childAspectRatio based on orientation and device type
+    int crossAxisCount;
+    double childAspectRatio;
+
+    if (isTablet) {
+      if (orientation == Orientation.portrait) {
+        crossAxisCount = 3;
+        childAspectRatio = 0.65;
+      } else { // Orientation.landscape
+        crossAxisCount = 5;
+        childAspectRatio = 0.65;
+      }
+    } else { // Mobile phones
+      crossAxisCount = 2;
+      childAspectRatio = 0.65;
+    }
+
+    final Color baseColor = isDarkMode ? Colors.grey[800]! : Colors.grey[300]!;
+    final Color highlightColor = isDarkMode ? Colors.grey[700]! : Colors.grey[100]!;
+
+    return GridView.builder(
+      padding: const EdgeInsets.all(12.0),
+      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: crossAxisCount,
+        crossAxisSpacing: 12,
+        mainAxisSpacing: 12,
+        childAspectRatio: childAspectRatio,
+      ),
+      itemCount: 6, // Number of shimmer placeholders
+      itemBuilder: (context, index) {
+        return Shimmer.fromColors(
+          baseColor: baseColor,
+          highlightColor: highlightColor,
+          child: Container(
+            decoration: BoxDecoration(
+              color: isDarkMode ? Colors.grey[900]! : Colors.white,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: isDarkMode ? Colors.grey[700]! : Colors.grey.shade300,
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  height: 100,
+                  width: double.infinity,
+                  color: Colors.white,
+                ),
+                Padding(
+                  padding: const EdgeInsets.all(8.0),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            width: double.infinity,
+                            height: 14,
+                            color: Colors.white,
+                          ),
+                          const SizedBox(height: 4),
+                          Container(
+                            width: 100,
+                            height: 12,
+                            color: Colors.white,
+                          ),
+                          const SizedBox(height: 8),
+                          Container(width: 80, height: 12, color: Colors.white),
+                          const SizedBox(height: 8),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final themeMode = Provider.of<ThemeModeProvider>(context).themeMode;
+    final isDarkMode = themeMode == ThemeMode.dark;
+
+    final Color backgroundColor =
+        isDarkMode ? const Color(0xff1A1A1A) : const Color(0xffF4FBF5);
+    final Color gradientStartColor =
+        isDarkMode ? const Color(0xff1A1A1A) : const Color(0xffFFFFFF);
+    final Color gradientEndColor =
+        isDarkMode ? const Color(0xff1A1A1A) : const Color(0xffFFFFFF);
+    final Color textColor = isDarkMode ? Colors.white : const Color(0xff1A1A1A);
+    final Color errorTextColor = isDarkMode ? Colors.red.shade300 : Colors.red;
+    final Color infoTextColor = isDarkMode ? Colors.grey[300]! : const Color(0x8A1A1A1A);
+    final Color orangeColor = const Color(0xff39C048);
+
+    // Determine crossAxisCount and childAspectRatio for product grid
+    final orientation = MediaQuery.of(context).orientation;
+    final isTablet = MediaQuery.of(context).size.shortestSide >= 600;
+
+    int crossAxisCount;
+    double childAspectRatio;
+
+    if (isTablet) {
+      if (orientation == Orientation.portrait) {
+        crossAxisCount = 3;
+        childAspectRatio = 0.60;
+      } else {
+        crossAxisCount = 5;
+        childAspectRatio = 0.58;
+      }
+    } else {
+      crossAxisCount = 2;
+      childAspectRatio = 0.62;
+    }
+
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: orangeColor,
+        elevation: 0,
+        title: Text(
+          widget.categoryTitle,
+          style: GoogleFonts.poppins(color: Colors.white, fontSize: 18),
+        ),
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back, color: Colors.white),
+          onPressed: () {
+            if (!mounted) return;
+            Navigator.pop(context);
+          },
+        ),
+      ),
+      body: Container(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [gradientStartColor, gradientEndColor],
+          ),
+        ),
+        child:
+            _errorMessage != null
+                ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16.0),
+                    child: Text(
+                      _errorMessage!,
+                      textAlign: TextAlign.center,
+                      style: GoogleFonts.poppins(
+                        color: errorTextColor,
+                        fontSize: 16,
+                      ),
+                    ),
+                  ),
+                )
+                : Column(
+                  children: [
+                    _buildSearchBar(isDarkMode),
+                    Expanded(
+                      child: _isLoading
+                          ? _buildShimmerGrid(isDarkMode)
+                          : _displayedProducts.isEmpty
+                              ? Center(
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(16.0),
+                                    child: Text(
+                                      _searchQuery.isNotEmpty
+                                          ? 'No products found matching "${_searchController.text}"!'
+                                          : 'No products found for this category.',
+                                      style: GoogleFonts.poppins(
+                                        fontSize: 16,
+                                        color: infoTextColor,
+                                      ),
+                                      textAlign: TextAlign.center,
+                                    ),
+                                  ),
+                                )
+                              : Padding(
+                                  padding: const EdgeInsets.all(12.0),
+                                  child: GridView.builder(
+                                    controller: _scrollController,
+                                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                                      crossAxisCount: crossAxisCount,
+                                      crossAxisSpacing: 12,
+                                      mainAxisSpacing: 12,
+                                      childAspectRatio: childAspectRatio,
+                                    ),
+                                    itemCount: _displayedProducts.length + (_isLoadingMore ? 1 : 0),
+                                    itemBuilder: (context, index) {
+                                      if (index == _displayedProducts.length && _isLoadingMore) {
+                                        return Center(
+                                          child: Padding(
+                                            padding: const EdgeInsets.all(16.0),
+                                            child: CircularProgressIndicator(
+                                              color: orangeColor,
+                                            ),
+                                          ),
+                                        );
+                                      }
+                                      
+                                      final product = _displayedProducts[index];
+                                      return ChangeNotifierProvider<Product>.value(
+                                        value: product,
+                                        child: GestureDetector(
+                                          onTap: () {
+                                            _removeOverlay();
+                                            _searchFocusNode.unfocus();
+                                            Navigator.push(
+                                              context,
+                                              MaterialPageRoute(
+                                                builder: (_) => ChangeNotifierProvider<Product>.value(
+                                                  value: product,
+                                                  child: ProductDetailPage(product: product),
+                                                ),
+                                              ),
+                                            );
+                                          },
+                                          child: _buildProductTile(
+                                            context,
+                                            product,
+                                            isDarkMode,
+                                          ),
+                                        ),
+                                      );
+                                    },
+                                  ),
+                                ),
+                    ),
+                  ],
+                ),
+      ),
+    );
+  }
+
+  Widget _buildProductTile(
+    BuildContext context,
+    Product product,
+    bool isDarkMode,
+  ) {
+    final Color themeOrange = const Color(0xff39C048);
+    final Color cardBackgroundColor =
+        isDarkMode ? Colors.grey[900]! : Colors.white;
+    final Color borderColor =
+        isDarkMode ? Colors.grey[700]! : Colors.grey.shade300;
+    final Color textColor = isDarkMode ? Colors.white : const Color(0xff1A1A1A);
+    final Color greyTextColor = isDarkMode ? Colors.grey[400]! : Colors.grey;
+
+    return Consumer<Product>(
+      builder: (context, product, child) {
+        final List<ProductSize> effectiveAvailableSizes =
+            product.availableSizes.isNotEmpty
+                ? product.availableSizes
+                : [
+                  ProductSize(
+                    proId: 0,
+                    size: 'Unit',
+                    price: 0.0,
+                    sellingPrice: 0.0,
+                  ),
+                ];
+
+        ProductSize currentSelectedUnit = effectiveAvailableSizes.firstWhere(
+          (sizeOption) => sizeOption.proId == product.selectedUnit.proId,
+          orElse: () => effectiveAvailableSizes.first,
+        );
+        String resolvedSelectedUnitSize = currentSelectedUnit.size;
+
+        final double? currentMrp = product.pricePerSelectedUnit;
+        final double? currentSellingPrice = product.sellingPricePerSelectedUnit;
+
+        return Container(
+          decoration: BoxDecoration(
+            color: cardBackgroundColor,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: borderColor),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              /// IMAGE
+              Expanded(
+                child: SizedBox(
+                  width: double.infinity,
+                  child: Stack(
+                    children: [
+                      Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(8.0),
+                          child: LayoutBuilder(
+                            builder: (context, constraints) {
+                              final imgUrl = _getEffectiveImageUrl(product.imageUrl);
+                              return imgUrl.startsWith('http')
+                                ? Image.network(
+                                    imgUrl,
+                                    width: constraints.maxWidth,
+                                    height: constraints.maxHeight,
+                                    fit: BoxFit.contain,
+                                    errorBuilder: (context, error, stackTrace) {
+                                      return Center(
+                                        child: Icon(
+                                          Icons.image_not_supported_outlined,
+                                          size: 40,
+                                          color: Colors.grey.withOpacity(0.5),
+                                        ),
+                                      );
+                                    },
+                                    loadingBuilder: (context, child, loadingProgress) {
+                                      if (loadingProgress == null) return child;
+                                      return Center(
+                                        child: SizedBox(
+                                          width: 20,
+                                          height: 20,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                            color: const Color(0xff39C048),
+                                          ),
+                                        ),
+                                      );
+                                    },
+                                  )
+                                : Image.asset(
+                                    imgUrl.isNotEmpty ? imgUrl : '',
+                                    width: constraints.maxWidth,
+                                    height: constraints.maxHeight,
+                                    fit: BoxFit.contain,
+                                    errorBuilder: (context, error, stackTrace) {
+                                      return Center(
+                                        child: Icon(
+                                          Icons.image_not_supported_outlined,
+                                          size: 40,
+                                          color: Colors.grey.withOpacity(0.5),
+                                        ),
+                                      );
+                                    },
+                                  );
+                            },
+                          ),
+                        ),
+                      ),
+
+                      /// Wishlist icon (top right)
+                      Positioned(
+                        top: 4,
+                        right: 4,
+                        child: Consumer<WishlistModel>(
+                          builder: (context, wishlist, child) {
+                            final bool isFavorite = wishlist.containsItem(
+                              product.selectedUnit.proId,
+                            );
+
+                            return GestureDetector(
+                              onTap: () async {
+                                if (!mounted) return;
+                                final success = await wishlist.toggleItem(product);
+                                if (mounted) {
+                                  ScaffoldMessenger.of(context).removeCurrentSnackBar();
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        success
+                                            ? '${product.title} added to wishlist!'
+                                            : '${product.title} removed from wishlist!',
+                                        style: GoogleFonts.poppins(color: Colors.white),
+                                      ),
+                                      backgroundColor: success ? const Color(0xff39C048) : Colors.red,
+                                      duration: const Duration(milliseconds: 1000),
+                                    ),
+                                  );
+                                }
+                              },
+                              child: Container(
+                                padding: const EdgeInsets.all(5),
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withOpacity(0.9),
+                                  shape: BoxShape.circle,
+                                ),
+                                child: Icon(
+                                  isFavorite ? Icons.favorite : Icons.favorite_border,
+                                  color: const Color(0xff39C048),
+                                  size: 20,
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+
+              /// DETAILS
+              Padding(
+                padding: const EdgeInsets.fromLTRB(8, 2, 6, 6),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      product.title,
+                      style: GoogleFonts.poppins(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 14,
+                        color: textColor,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      product.subtitle,
+                      style: GoogleFonts.poppins(
+                        fontSize: 12,
+                        color: textColor,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 2),
+
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            '₹ ${currentMrp?.toStringAsFixed(2) ?? 'N/A'}',
+                            style: GoogleFonts.poppins(
+                              fontSize: 12,
+                              color: greyTextColor,
+                              decoration: (currentSellingPrice != null && currentSellingPrice != currentMrp)
+                                  ? TextDecoration.lineThrough
+                                  : TextDecoration.none,
+                            ),
+                          ),
+                        ),
+                        if (currentSellingPrice != null && currentSellingPrice != currentMrp)
+                          Padding(
+                            padding: const EdgeInsets.only(left: 4.0),
+                            child: Text(
+                              '₹ ${currentSellingPrice.toStringAsFixed(2)}',
+                              style: GoogleFonts.poppins(
+                                fontSize: 14,
+                                color: Colors.green,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+
