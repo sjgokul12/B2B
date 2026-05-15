@@ -100,8 +100,8 @@ class _AskUsPageState extends State<AskUsPage> {
       return List<Map<String, String>>.from(
         (_apiData!['common_queries'] as List).map(
           (item) => {
-            'question': item['question']?.toString() ?? '',
-            'answer': item['answer']?.toString() ?? sampleAnswer,
+            'question': (item['question']?.toString() ?? '').replaceAll('KisanAgro', 'SMM Power Solutions').replaceAll('Kisan Agro', 'SMM Power Solutions').replaceAll('kisanagro', 'SMM Power Solutions'),
+            'answer': (item['answer']?.toString() ?? sampleAnswer).replaceAll('KisanAgro', 'SMM Power Solutions').replaceAll('Kisan Agro', 'SMM Power Solutions').replaceAll('kisanagro', 'SMM Power Solutions'),
           },
         ),
       );
@@ -109,7 +109,7 @@ class _AskUsPageState extends State<AskUsPage> {
     // Fallback data
     return [
       {
-        'question': 'How can I sell my products on KisanAgro?',
+        'question': 'How can I sell my products on SMM Power Solutions?',
         'answer':
             'Register as a seller, add your product details, and submit for approval before listing.',
       },
@@ -142,8 +142,8 @@ class _AskUsPageState extends State<AskUsPage> {
       return List<Map<String, String>>.from(
         (_apiData!['buyer_queries'] as List).map(
           (item) => {
-            'question': item['question']?.toString() ?? '',
-            'answer': item['answer']?.toString() ?? sampleAnswer,
+            'question': (item['question']?.toString() ?? '').replaceAll('KisanAgro', 'SMM Power Solutions').replaceAll('Kisan Agro', 'SMM Power Solutions').replaceAll('kisanagro', 'SMM Power Solutions'),
+            'answer': (item['answer']?.toString() ?? sampleAnswer).replaceAll('KisanAgro', 'SMM Power Solutions').replaceAll('Kisan Agro', 'SMM Power Solutions').replaceAll('kisanagro', 'SMM Power Solutions'),
           },
         ),
       );
@@ -151,7 +151,7 @@ class _AskUsPageState extends State<AskUsPage> {
     // Fallback data
     return [
       {
-        'question': 'How do I buy products on KisanAgro?',
+        'question': 'How do I buy products on SMM Power Solutions?',
         'answer':
             'Browse products, add items to your cart, and complete checkout to place your order.',
       },

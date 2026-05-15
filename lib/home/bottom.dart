@@ -60,9 +60,19 @@ class _BotState extends State<Bot> {
   }
 
   void _onItemTapped(int index) {
-    setState(() {
-      _selectedIndex = index;
-    });
+    if (widget.body != null) {
+      // If we are on a page with a custom body (like ProductDetailPage),
+      // we need to navigate back to the main app shell (Bot) with the selected tab.
+      Navigator.pushAndRemoveUntil(
+        context,
+        MaterialPageRoute(builder: (context) => Bot(initialIndex: index)),
+        (route) => false,
+      );
+    } else {
+      setState(() {
+        _selectedIndex = index;
+      });
+    }
   }
 
 // In bottom.dart, update the Bot widget's build method

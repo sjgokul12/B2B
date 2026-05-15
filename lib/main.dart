@@ -9,6 +9,12 @@ import 'package:smm_power_solutions/models/order_model.dart';
 import 'package:smm_power_solutions/models/kyc_image_provider.dart';
 import 'package:smm_power_solutions/services/product_service.dart';
 import 'package:smm_power_solutions/models/kyc_business_model.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:smm_power_solutions/home/bottom.dart';
+import 'package:smm_power_solutions/login/login.dart';
+import 'package:smm_power_solutions/login/kyc.dart';
+import 'package:device_info_plus/device_info_plus.dart';
+import 'package:geolocator/geolocator.dart';
 
 import 'package:smm_power_solutions/home/notification_manager.dart';
 import 'package:smm_power_solutions/home/noti.dart'; // Import noti.dart directly (no prefix needed)
@@ -33,6 +39,22 @@ final FlutterLocalNotificationsPlugin flutterLocalNotificationsPlugin =
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Firebase.initializeApp();
+
+  // Get login status and KYC completion
+  final prefs = await SharedPreferences.getInstance();
+  
+  // Fast-load data from cache before showing UI
+  await ProductService.initializeStatic();
+  
+  final bool isLoggedIn = prefs.getBool('isLoggedIn') ?? false;
+  final bool kycCompleted = prefs.getBool('kyc_completed') ?? false;
+
+  // Background data preloading
+  if (isLoggedIn) {
+    ProductService.preloadAll().catchError((e) {
+      debugPrint('Main Startup: Preloading error: $e');
+    });
+  }
 
   // ADD THIS - Setup local notifications for foreground
   await setupForegroundNotifications();
@@ -66,7 +88,7 @@ void main() async {
               NotificationProvider()..loadNotificationState(),
         ),
       ],
-      child: const MyApp(),
+      child: MyApp(isLoggedIn: isLoggedIn, kycCompleted: kycCompleted),
     ),
   );
 }
@@ -149,12 +171,31 @@ Future<void> showForegroundNotification(RemoteMessage message) async {
 }
 
 class MyApp extends StatelessWidget {
-  const MyApp({super.key});
+  final bool isLoggedIn;
+  final bool kycCompleted;
+
+  const MyApp({
+    super.key,
+    required this.isLoggedIn,
+    required this.kycCompleted,
+  });
 
   @override
   Widget build(BuildContext context) {
     final themeMode =
         Provider.of<ThemeModeProvider>(context).themeMode;
+
+    // Determine initial screen
+    Widget initialHome;
+    if (isLoggedIn) {
+      if (kycCompleted) {
+        initialHome = const Bot();
+      } else {
+        initialHome = kyc();
+      }
+    } else {
+      initialHome = const SplashScreen(); // Show splash once if not logged in, or can go to LoginApp
+    }
 
     return ResponsiveSizer(
       builder: (context, orientation, screenType) {
@@ -200,7 +241,7 @@ class MyApp extends StatelessWidget {
               ),
 
               themeMode: themeMode,
-              home: const SplashScreen(),
+              home: initialHome,
             );
           },
         );

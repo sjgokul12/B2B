@@ -719,7 +719,7 @@ class _SearchScreenState extends State<SearchScreen> {
 
   String _getEffectiveImageUrl(String rawImageUrl) {
     if (rawImageUrl.isEmpty ||
-        rawImageUrl == 'https://sgserp.in/erp/api/' ||
+        rawImageUrl == 'https://erpsmart.in/total/' ||
         (Uri.tryParse(rawImageUrl)?.isAbsolute != true &&
             !rawImageUrl.startsWith('assets/'))) {
       return ProductService.getRandomValidImageUrl();
@@ -809,7 +809,7 @@ class _SearchResultsPageState extends State<SearchResultsPage> {
 
   String _getEffectiveImageUrl(String rawImageUrl) {
     if (rawImageUrl.isEmpty ||
-        rawImageUrl == 'https://sgserp.in/erp/api/' ||
+        rawImageUrl == 'https://erpsmart.in/total/' ||
         (Uri.tryParse(rawImageUrl)?.isAbsolute != true &&
             !rawImageUrl.startsWith('assets/'))) {
       return ProductService.getRandomValidImageUrl();

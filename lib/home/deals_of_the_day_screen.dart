@@ -131,7 +131,7 @@ class _DealsOfTheDayScreenState extends State<DealsOfTheDayScreen> {
 
   String _getEffectiveImageUrl(String rawImageUrl) {
     if (rawImageUrl.isEmpty || 
-        rawImageUrl == 'https://sgserp.in/erp/api/' || 
+        rawImageUrl == 'https://erpsmart.in/total/' || 
         (Uri.tryParse(rawImageUrl)?.isAbsolute != true && !rawImageUrl.startsWith('assets/'))) {
       return ProductService.getRandomValidImageUrl();
     }
@@ -358,33 +358,33 @@ class _DealsOfTheDayScreenState extends State<DealsOfTheDayScreen> {
         final double? currentMrp = product.pricePerSelectedUnit;
         final double? currentSellingPrice = product.sellingPricePerSelectedUnit;
 
-        return Container(
-          padding: const EdgeInsets.all(10),
-          decoration: BoxDecoration(
-            color: cardBackgroundColor,
-            border: Border.all(color: borderColor),
-            borderRadius: BorderRadius.circular(10),
-            boxShadow: [
-              BoxShadow(color: boxShadowColor, blurRadius: 6),
-            ],
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              GestureDetector(
-                onTap: () {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (context) => ChangeNotifierProvider<Product>.value(
-                        value: product,
-                        child: ProductDetailPage(product: product),
-                      ),
-                    ),
-                  );
-                },
-                child: SizedBox(
+        return GestureDetector(
+          onTap: () {
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (context) => ChangeNotifierProvider<Product>.value(
+                  value: product,
+                  child: ProductDetailPage(product: product),
+                ),
+              ),
+            );
+          },
+          child: Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: cardBackgroundColor,
+              border: Border.all(color: borderColor),
+              borderRadius: BorderRadius.circular(10),
+              boxShadow: [
+                BoxShadow(color: boxShadowColor, blurRadius: 6),
+              ],
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
                   width: double.infinity,
                   height: 100,
                   child: Center(
@@ -399,7 +399,6 @@ class _DealsOfTheDayScreenState extends State<DealsOfTheDayScreen> {
                     ),
                   ),
                 ),
-              ),
               Divider(color: dividerColor),
               const SizedBox(height: 3),
               Text(
@@ -546,10 +545,11 @@ class _DealsOfTheDayScreenState extends State<DealsOfTheDayScreen> {
               ),
             ],
           ),
-        );
-      },
-    );
-  }
+        ),
+      );
+    },
+  );
+}
 }
 
 

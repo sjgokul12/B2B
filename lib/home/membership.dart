@@ -540,7 +540,7 @@ class _MembershipDetailsScreenState extends State<MembershipDetailsScreen> with 
                     width: isTablet ? 70 : 50,
                     fit: BoxFit.contain,
                     errorBuilder: (context, error, stackTrace) {
-                      return Text(
+                      return Text( 
                         '1',
                         style: GoogleFonts.poppins(
                           fontWeight: FontWeight.bold,

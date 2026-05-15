@@ -39,6 +39,7 @@ class HomePage extends StatelessWidget {
           // Clear all login-related data
           await prefs.remove('isLoggedIn');
           await prefs.remove('cus_id');
+          await prefs.remove('kyc_completed'); // ✅ Clear KYC status on logout
           await prefs.remove('fcm_token');
           await prefs.remove('fcm_token_synced');
           // Optional: Clear location data if you want fresh location on next login

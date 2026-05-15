@@ -381,26 +381,26 @@ class _ProductCategoriesScreenState extends State<ProductCategoriesScreen> {
 
     if (screenWidth > 900) {
       crossAxisCount = 5;
-      childAspectRatio = 0.9;
+      childAspectRatio = 0.8;
     } else if (screenWidth > 700) {
       crossAxisCount = 4;
-      childAspectRatio = 0.9;
+      childAspectRatio = 0.8;
     } else if (screenWidth > 450) {
       crossAxisCount = 3;
-      childAspectRatio = 0.85;
+      childAspectRatio = 0.75;
     } else {
       crossAxisCount = 3;
-      childAspectRatio = 0.75;
+      childAspectRatio = 0.7;
     }
 
     if (orientation == Orientation.landscape && screenWidth < 700) {
       crossAxisCount = 4;
-      childAspectRatio = 0.9;
+      childAspectRatio = 0.75;
     }
 
     if (isTablet && orientation == Orientation.landscape) {
       crossAxisCount = 5;
-      childAspectRatio = 0.9;
+      childAspectRatio = 0.8;
     }
 
     return PopScope(
@@ -534,12 +534,13 @@ class _ProductCategoriesScreenState extends State<ProductCategoriesScreen> {
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         Expanded(
+                          flex: 3,
                           child: LayoutBuilder(
                             builder: (context, constraints) {
                               final String iconAsset = category['icon'] ?? 'assets/placeholder_category.png';
                               final double imgSize = constraints.maxWidth < constraints.maxHeight
-                                  ? constraints.maxWidth * 0.6
-                                  : constraints.maxHeight * 0.6;
+                                  ? constraints.maxWidth * 0.7
+                                  : constraints.maxHeight * 0.7;
                               
                               return Center(
                                 child: Builder(
@@ -577,22 +578,27 @@ class _ProductCategoriesScreenState extends State<ProductCategoriesScreen> {
                             },
                           ),
                         ),
-                        const SizedBox(height: 4),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 4.0),
-                          child: Text(
-                            category['label']!,
-                            textAlign: TextAlign.center,
-                            style: GoogleFonts.poppins(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: textColor,
+                        const SizedBox(height: 2),
+                        Flexible(
+                          flex: 1,
+                          child: Center(
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 4.0),
+                              child: Text(
+                                category['label'] ?? 'CATEGORY',
+                                textAlign: TextAlign.center,
+                                style: GoogleFonts.poppins(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold,
+                                  color: textColor,
+                                ),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
                             ),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
                           ),
                         ),
-                        const SizedBox(height: 8),
+                        const SizedBox(height: 4),
                       ],
                     ),
                   ),

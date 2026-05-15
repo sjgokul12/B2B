@@ -65,14 +65,14 @@ class _ProductDetailPageState extends State<ProductDetailPage> {
     super.initState();
     
     if (_isOrderedProduct) {
-      final int proId = int.tryParse(widget.orderedProduct!.id) ?? 0;
+      final int proId = int.tryParse(widget.orderedProduct?.id ?? '0') ?? 0;
       _currentSelectedUnit = ProductSize(
         proId: proId,
-        size: widget.orderedProduct!.unit,
-        price: widget.orderedProduct!.price,
-        sellingPrice: widget.orderedProduct!.price,
+        size: widget.orderedProduct?.unit ?? 'Unit',
+        price: widget.orderedProduct?.price ?? 0.0,
+        sellingPrice: widget.orderedProduct?.price ?? 0.0,
       );
-    } else {
+    } else if (widget.product != null) {
       _currentSelectedUnit = widget.product!.selectedUnit;
     }
 
@@ -93,7 +93,7 @@ class _ProductDetailPageState extends State<ProductDetailPage> {
         
         // Add current product images
         imageUrls.add(_getEffectiveImageUrl(
-          _isOrderedProduct ? widget.orderedProduct!.imageUrl : widget.product!.imageUrl
+          _isOrderedProduct ? (widget.orderedProduct?.imageUrl ?? '') : (widget.product?.imageUrl ?? '')
         ));
         
         // Add similar products images
@@ -121,7 +121,7 @@ class _ProductDetailPageState extends State<ProductDetailPage> {
   // Helper method to determine if a URL is valid for network image or if it's a local asset
   String _getEffectiveImageUrl(String rawImageUrl) {
     if (rawImageUrl.isEmpty || 
-        rawImageUrl == 'https://sgserp.in/erp/api/' || 
+        rawImageUrl == 'https://erpsmart.in/total/' || 
         (Uri.tryParse(rawImageUrl)?.isAbsolute != true && !rawImageUrl.startsWith('assets/'))) {
       return ProductService.getRandomValidImageUrl();
     }
@@ -139,16 +139,16 @@ class _ProductDetailPageState extends State<ProductDetailPage> {
   bool get _isOrderedProduct => widget.orderedProduct != null;
 
   String get _displayTitle => _isOrderedProduct 
-      ? widget.orderedProduct!.title 
+      ? (widget.orderedProduct?.title ?? 'Product') 
       : (_apiProductData != null && (_apiProductData!['product_name'] ?? _apiProductData!['title']) != null && (_apiProductData!['product_name'] ?? _apiProductData!['title']).toString().isNotEmpty
           ? (_apiProductData!['product_name'] ?? _apiProductData!['title']) 
-          : widget.product!.title);
+          : (widget.product?.title ?? 'Product'));
 
   String get _displaySubtitle => _isOrderedProduct 
-      ? widget.orderedProduct!.description 
+      ? (widget.orderedProduct?.description ?? '') 
       : (_apiProductData != null && (_apiProductData!['description'] ?? _apiProductData!['product_description'] ?? _apiProductData!['subtitle']) != null
           ? _cleanDescription((_apiProductData!['description'] ?? _apiProductData!['product_description'] ?? _apiProductData!['subtitle']).toString())
-          : widget.product!.subtitle);
+          : (widget.product?.subtitle ?? ''));
 
   String _cleanDescription(String desc) {
     if (desc.isEmpty) return desc;
@@ -218,14 +218,14 @@ class _ProductDetailPageState extends State<ProductDetailPage> {
   
   String get _displayCategory {
     if (_isOrderedProduct) {
-      return widget.orderedProduct!.category;
+      return widget.orderedProduct?.category ?? '';
     } else {
-      return widget.product!.category;
+      return widget.product?.category ?? '';
     }
   }
 
   Product _currentProductForActions() {
-    if (_isOrderedProduct) {
+    if (_isOrderedProduct && widget.orderedProduct != null) {
       final int proId = int.tryParse(widget.orderedProduct!.id) ?? 0;
       return Product(
         mainProductId: widget.orderedProduct!.id,
@@ -243,8 +243,18 @@ class _ProductDetailPageState extends State<ProductDetailPage> {
         ],
         initialSelectedUnitProId: proId,
       );
-    } else {
+    } else if (widget.product != null) {
       return widget.product!.copyWith(selectedUnit: _currentSelectedUnit ?? widget.product!.selectedUnit);
+    } else {
+      // Fallback dummy product to avoid crash
+      return Product(
+        mainProductId: '0',
+        title: 'Product',
+        subtitle: '',
+        imageUrl: '',
+        category: '',
+        availableSizes: [ProductSize(proId: 0, size: 'Unit', price: 0.0)],
+      );
     }
   }
 
@@ -466,16 +476,38 @@ class _ProductDetailPageState extends State<ProductDetailPage> {
             _videoLoadError = false;
           });
         }).catchError((error) {
-          print('Video initialization error: $error');
+          debugPrint('Network video error, falling back to asset: $error');
+          _videoController = VideoPlayerController.asset('assets/Tutorial.mp4');
+          _initializeVideoPlayerFuture = _videoController!.initialize().then((_) {
+            if (mounted) {
+              setState(() => _videoLoadError = false);
+              _videoController!.setLooping(true);
+              _videoController!.play();
+            }
+          }).catchError((assetError) {
+            debugPrint('Both network and asset video failed: $assetError');
+            if (mounted) setState(() => _videoLoadError = true);
+          });
+        });
+      }
+    } else {
+      // Fallback to local asset video for tutorial as requested
+      _videoController = VideoPlayerController.asset('assets/Tutorial.mp4');
+      _initializeVideoPlayerFuture = _videoController!.initialize().then((_) {
+        if (mounted) {
+          setState(() {
+            _videoLoadError = false;
+          });
+          _videoController!.setLooping(true);
+          _videoController!.play();
+        }
+      }).catchError((error) {
+        debugPrint('Asset video initialization error: $error');
+        if (mounted) {
           setState(() {
             _videoLoadError = true;
           });
-        });
-        _videoController!.setLooping(true);
-      }
-    } else {
-      setState(() {
-        _videoLoadError = true;
+        }
       });
     }
   }
@@ -570,8 +602,8 @@ class _ProductDetailPageState extends State<ProductDetailPage> {
     
     // Fallback to single product image
     final String singleImage = _isOrderedProduct 
-        ? widget.orderedProduct!.imageUrl 
-        : widget.product!.imageUrl;
+        ? (widget.orderedProduct?.imageUrl ?? '') 
+        : (widget.product?.imageUrl ?? '');
     
     return [singleImage, singleImage, singleImage]; // Duplicate for carousel effect
   }
@@ -708,7 +740,8 @@ Stack(
           const SizedBox(height: 10),
           
           // Size Selection
-          if (!_isOrderedProduct)
+          if (!_isOrderedProduct && widget.product != null && widget.product!.availableSizes.isNotEmpty && 
+              !(widget.product!.availableSizes.length == 1 && (widget.product!.availableSizes.first.size.toLowerCase() == 'unit' || widget.product!.availableSizes.first.size.trim().isEmpty)))
             SizedBox(
               height: 50,
               child: ListView(
@@ -723,8 +756,8 @@ Stack(
                         });
                       },
                       style: TextButton.styleFrom(
-                        backgroundColor: _currentSelectedUnit?.proId == productSize.proId ? themeOrange : Colors.transparent,
-                        side: BorderSide(color: themeOrange),
+                        backgroundColor: Colors.transparent,
+                        side: BorderSide(color: _currentSelectedUnit?.proId == productSize.proId ? primaryColor : greyTextColor),
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
                         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                       ),
@@ -733,7 +766,7 @@ Stack(
                         style: GoogleFonts.poppins(
                           fontSize: 15,
                           fontWeight: FontWeight.bold,
-                          color: _currentSelectedUnit?.proId == productSize.proId ? Colors.white : themeOrange,
+                          color: _currentSelectedUnit?.proId == productSize.proId ? primaryColor : greyTextColor,
                         ),
                       ),
                     ),
@@ -741,16 +774,16 @@ Stack(
                 }).toList(),
               ),
             )
-          else
+          else if (_isOrderedProduct)
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Ordered Unit: ${widget.orderedProduct!.unit}',
+                  'Ordered Unit: ${widget.orderedProduct?.unit ?? 'Unit'}',
                   style: GoogleFonts.poppins(fontSize: 15, fontWeight: FontWeight.bold, color: themeOrange),
                 ),
                 Text(
-                  'Quantity: ${widget.orderedProduct!.quantity}',
+                  'Quantity: ${widget.orderedProduct?.quantity ?? 1}',
                   style: GoogleFonts.poppins(fontSize: 15, fontWeight: FontWeight.bold, color: themeOrange),
                 ),
               ],
@@ -830,7 +863,7 @@ Stack(
           const SizedBox(height: 8),
           Text(
             _isOrderedProduct
-                ? 'Total for ordered quantity: ₹ ${((_displayMrpPerSelectedUnit ?? 0.0) * widget.orderedProduct!.quantity).toStringAsFixed(2)}'
+                ? 'Total for ordered quantity: ₹ ${((_displayMrpPerSelectedUnit ?? 0.0) * (widget.orderedProduct?.quantity ?? 1)).toStringAsFixed(2)}'
                 : 'Price for ${_currentSelectedUnit?.size ?? 'N/A'}: ₹ ${((_displaySellingPricePerSelectedUnit ?? _displayMrpPerSelectedUnit ?? 0.0) * _quantity).toStringAsFixed(2)}',
             style: GoogleFonts.poppins(color: subtitleColor),
           ),
@@ -1163,43 +1196,7 @@ Stack(
           } else {
             return AspectRatio(
               aspectRatio: _videoController!.value.aspectRatio,
-              child: Stack(
-                alignment: Alignment.center,
-                children: [
-                  VideoPlayer(_videoController!),
-                  GestureDetector(
-                    onTap: () {
-                      setState(() {
-                        _videoController!.value.isPlaying ? _videoController!.pause() : _videoController!.play();
-                      });
-                    },
-                    child: Container(
-                      color: const Color(0xff1A1A1A).withOpacity(0.3),
-                      child: Center(
-                        child: Icon(
-                          _videoController!.value.isPlaying ? Icons.pause_circle_filled : Icons.play_circle_fill,
-                          color: Colors.white,
-                          size: 70,
-                        ),
-                      ),
-                    ),
-                  ),
-                  Positioned(
-                    bottom: 0,
-                    left: 0,
-                    right: 0,
-                    child: VideoProgressIndicator(
-                      _videoController!,
-                      allowScrubbing: true,
-                      colors: VideoProgressColors(
-                        playedColor: themeOrange,
-                        bufferedColor: isDarkMode ? Colors.grey[600]! : Colors.grey,
-                        backgroundColor: isDarkMode ? Colors.white38 : Colors.white54,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+              child: VideoPlayer(_videoController!),
             );
           }
         } else {

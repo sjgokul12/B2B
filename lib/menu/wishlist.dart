@@ -43,7 +43,7 @@ class _WishlistPageState extends State<WishlistPage> {
 
   String _getEffectiveImageUrl(String rawImageUrl) {
     if (rawImageUrl.isEmpty ||
-        rawImageUrl == 'https://sgserp.in/erp/api/' ||
+        rawImageUrl == 'https://erpsmart.in/total/' ||
         (Uri.tryParse(rawImageUrl)?.isAbsolute != true && !rawImageUrl.startsWith('assets/'))) {
       return ProductService.getRandomValidImageUrl();
     }

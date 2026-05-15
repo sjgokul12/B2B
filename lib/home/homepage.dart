@@ -72,7 +72,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   // FIXED: Enhanced image URL handling for API images
   String _getEffectiveImageUrl(String rawImageUrl) {
     if (rawImageUrl.isEmpty ||
-        rawImageUrl == 'https://sgserp.in/erp/api/' ||
+        rawImageUrl == 'https://erpsmart.in/total/' ||
         (Uri.tryParse(rawImageUrl)?.isAbsolute != true &&
             !rawImageUrl.startsWith('assets/'))) {
       return ProductService.getRandomValidImageUrl();
@@ -141,35 +141,25 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   Future<void> _loadInitialData() async {
-    await ProductService().initialize();
+    final productService = Provider.of<ProductService>(context, listen: false);
+    await productService.initialize();
 
     if (mounted) {
       setState(() {
         _trendingItems = ProductService.getAllProducts().take(10).toList();
         _newOnSmmPowerSolutionsItems =
             ProductService.getAllProducts().skip(0).take(10).toList();
+        
+        // Load cached Ads and Deals immediately
+        _ads = ProductService.getCachedAds();
+        _dealsOfTheDay = ProductService.getCachedDeals();
+        
+        if (_ads.isNotEmpty) _isLoadingAds = false;
+        if (_dealsOfTheDay.isNotEmpty) _isLoadingDeals = false;
 
-        if (_newOnSmmPowerSolutionsItems.isEmpty) {
-          _newOnSmmPowerSolutionsItems = List.generate(
-            10,
-            (index) => Product(
-              mainProductId: 'new_dummy_main_$index',
-              title: 'New Item $index',
-              subtitle: 'Fresh Arrival',
-              imageUrl: '',
-              category: 'New',
-              availableSizes: [
-                ProductSize(
-                  proId: 10000 + index,
-                  size: 'kg',
-                  price: 100.0 + index * 5,
-                  sellingPrice: 90.0 + index * 5,
-                ),
-              ],
-              initialSelectedUnitProId: 10000 + index,
-            ),
-          );
-        }
+        // If products are still empty after initialization (could happen if no cache and no network),
+        // we'll keep the empty state which will show shimmers.
+        // But since we fixed ProductService to not clear, this should be rare if cache exists.
       });
 
       // Preload images for trending and new items
@@ -241,9 +231,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   Future<void> _fetchAds() async {
-    setState(() {
-      _isLoadingAds = true;
-    });
+    if (_ads.isEmpty) {
+      setState(() {
+        _isLoadingAds = true;
+      });
+    }
     try {
       final fetchedAds = await ProductService.fetchAds();
       if (mounted) {
@@ -276,9 +268,11 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   Future<void> _fetchDealsOfTheDay() async {
-    setState(() {
-      _isLoadingDeals = true;
-    });
+    if (_dealsOfTheDay.isEmpty) {
+      setState(() {
+        _isLoadingDeals = true;
+      });
+    }
     try {
       final fetchedDeals = await ProductService.fetchDealsOfTheDay();
       if (mounted) {
@@ -1010,56 +1004,46 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 const SizedBox(height: 10),
                 SizedBox(
                   height: 22.h < 220 ? 220 : 22.h,
-                  child:
-                      _trendingItems.isEmpty
-                          ? ListView.builder(
-                            scrollDirection: Axis.horizontal,
-                            padding: const EdgeInsets.only(left: 12, right: 12),
-                            itemCount: 6,
-                            itemBuilder: (context, index) {
-                              return _buildShimmerProductTile(
-                                width: 150,
+                  child: Consumer<ProductService>(
+                    builder: (context, productService, child) {
+                      final trendingProducts = ProductService.getAllProducts().take(10).toList();
+                      
+                      if (trendingProducts.isEmpty) {
+                        return ListView.builder(
+                          scrollDirection: Axis.horizontal,
+                          padding: const EdgeInsets.only(left: 12, right: 12),
+                          itemCount: 6,
+                          itemBuilder: (context, index) {
+                            return _buildShimmerProductTile(
+                              width: 150,
+                              isDarkMode: isDarkMode,
+                            );
+                          },
+                        );
+                      }
+                      
+                      return ListView.builder(
+                        scrollDirection: Axis.horizontal,
+                        itemCount: trendingProducts.length,
+                        padding: const EdgeInsets.only(left: 12, right: 12),
+                        itemBuilder: (context, index) {
+                          final product = trendingProducts[index];
+                          return Padding(
+                            padding: const EdgeInsets.only(right: 12),
+                            child: ChangeNotifierProvider<Product>.value(
+                              value: product,
+                              child: _buildProductTile(
+                                context,
+                                product,
+                                tileWidth: 150,
                                 isDarkMode: isDarkMode,
-                              );
-                            },
-                          )
-                          : ListView.builder(
-                            scrollDirection: Axis.horizontal,
-                            itemCount: _trendingItems.length,
-                            padding: const EdgeInsets.only(left: 12, right: 12),
-                            itemBuilder: (context, index) {
-                              final product = _trendingItems[index];
-                              return Padding(
-                                padding: const EdgeInsets.only(right: 12),
-                                child: GestureDetector(
-                                  onTap: () {
-                                    final categoryId =
-                                        _getCategoryIdFromProduct(product);
-                                    if (categoryId.isNotEmpty) {
-                                      Navigator.push(
-                                        context,
-                                        MaterialPageRoute(
-                                          builder:
-                                              (context) => ProductDetailPage(
-                                                product: product,
-                                              ),
-                                        ),
-                                      );
-                                    }
-                                  },
-                                  child: ChangeNotifierProvider<Product>.value(
-                                    value: product,
-                                    child: _buildProductTile(
-                                      context,
-                                      product,
-                                      tileWidth: 150,
-                                      isDarkMode: isDarkMode,
-                                    ),
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
+                              ),
+                            ),
+                          );
+                        },
+                      );
+                    },
+                  ),
                 ),
                 const SizedBox(height: 30),
                 _isLoadingDeals
@@ -1169,12 +1153,19 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                       alignment: Alignment.topCenter,
                                     ),
                           ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              SizedBox(height: 19.h),
-                              SizedBox(
-                                height: 22.h < 220 ? 220 : 22.h,
+                          child: Container(
+                            constraints: BoxConstraints(
+                              minHeight: 48.h,
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const SizedBox(height: 16),
+                                Container(
+                                  constraints: BoxConstraints(
+                                    maxHeight: 25.h < 230 ? 230 : 25.h,
+                                  ),
                                 child:
                                     _dealsOfTheDay.isEmpty
                                         ? ListView.builder(
@@ -1213,7 +1204,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                                           .substring(1)
                                                       : productImageUrl;
                                               productImageUrl =
-                                                  'https://sgserp.in/erp/api/$cleanPath';
+                                                  'https://erpsmart.in/total/$cleanPath';
                                             }
 
                                             final tempProduct = Product(
@@ -1261,7 +1252,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                               ),
                                               child: GestureDetector(
                                                 onTap: () {
-                                                  // Handle deal tap
+                                                  Navigator.push(
+                                                    context,
+                                                    MaterialPageRoute(
+                                                      builder: (context) => ProductDetailPage(product: tempProduct),
+                                                    ),
+                                                  );
                                                 },
                                                 child: Column(
                                                   mainAxisAlignment:
@@ -1333,31 +1329,31 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                                                 null &&
                                                             deal.sellingPrice !=
                                                                 deal.mrp)
-                                                          Padding(
-                                                            padding:
-                                                                const EdgeInsets.only(
+                                                            Flexible(
+                                                              child: Padding(
+                                                                padding:
+                                                                    const EdgeInsets.only(
                                                                   left: 4.0,
                                                                 ),
-                                                            child: Flexible(
-                                                              child: Text(
-                                                                '₹ ${deal.sellingPrice!.toStringAsFixed(2)}',
-                                                                style: GoogleFonts.poppins(
-                                                                  color:
-                                                                      Colors
-                                                                          .green,
-                                                                  fontSize:
-                                                                      12.5,
-                                                                  fontWeight:
-                                                                      FontWeight
-                                                                          .w600,
+                                                                child: Text(
+                                                                  '₹ ${deal.sellingPrice!.toStringAsFixed(2)}',
+                                                                  style: GoogleFonts.poppins(
+                                                                    color:
+                                                                        Colors
+                                                                            .green,
+                                                                    fontSize:
+                                                                        12.5,
+                                                                    fontWeight:
+                                                                        FontWeight
+                                                                            .w600,
+                                                                  ),
+                                                                  maxLines: 1,
+                                                                  overflow:
+                                                                      TextOverflow
+                                                                          .ellipsis,
                                                                 ),
-                                                                maxLines: 1,
-                                                                overflow:
-                                                                    TextOverflow
-                                                                        .ellipsis,
                                                               ),
                                                             ),
-                                                          ),
                                                       ],
                                                     ),
                                                   ],
@@ -1366,12 +1362,13 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                                             );
                                           },
                                         ),
+                                  ),
+                                ],
                               ),
-                            ],
+                            ),
                           ),
-                        ),
-                      ],
-                    )
+                        ],
+                      )
                     : const SizedBox.shrink(),
                 Padding(
                   padding: const EdgeInsets.symmetric(
@@ -1431,161 +1428,163 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                               ),
                             ),
                           )
-                          : LayoutBuilder(
-                            builder: (context, constraints) {
-                              final double screenWidth = constraints.maxWidth;
-                              final orientation =
-                                  MediaQuery.of(context).orientation;
-                              int crossAxisCount;
-                              double childAspectRatio;
+                          : Consumer<ProductService>(
+                            builder: (context, productService, child) {
+                              return LayoutBuilder(
+                                builder: (context, constraints) {
+                                  final double screenWidth = constraints.maxWidth;
+                                  final orientation =
+                                      MediaQuery.of(context).orientation;
+                                  int crossAxisCount;
+                                  double childAspectRatio;
 
-                              if (screenWidth > 900) {
-                                crossAxisCount = 5;
-                                childAspectRatio = 0.9;
-                              } else if (screenWidth > 700) {
-                                crossAxisCount = 4;
-                                childAspectRatio = 0.9;
-                              } else if (screenWidth > 450) {
-                                crossAxisCount = 3;
-                                childAspectRatio = 0.85;
-                              } else {
-                                crossAxisCount = 3;
-                                childAspectRatio = 0.85;
-                              }
+                                  if (screenWidth > 900) {
+                                    crossAxisCount = 5;
+                                    childAspectRatio = 0.8;
+                                  } else if (screenWidth > 700) {
+                                    crossAxisCount = 4;
+                                    childAspectRatio = 0.8;
+                                  } else if (screenWidth > 450) {
+                                    crossAxisCount = 3;
+                                    childAspectRatio = 0.75;
+                                  } else {
+                                    crossAxisCount = 3;
+                                    childAspectRatio = 0.7;
+                                  }
 
-                              if (orientation == Orientation.landscape &&
-                                  screenWidth < 700) {
-                                crossAxisCount = 4;
-                                childAspectRatio = 0.9;
-                              }
+                                  if (orientation == Orientation.landscape &&
+                                      screenWidth < 700) {
+                                    crossAxisCount = 4;
+                                    childAspectRatio = 0.75;
+                                  }
 
-                              if (isTablet &&
-                                  orientation == Orientation.landscape) {
-                                crossAxisCount = 5;
-                                childAspectRatio = 0.9;
-                              }
+                                  if (isTablet &&
+                                      orientation == Orientation.landscape) {
+                                    crossAxisCount = 5;
+                                    childAspectRatio = 0.8;
+                                  }
 
-                              return GridView.builder(
-                                shrinkWrap: true,
-                                physics: const NeverScrollableScrollPhysics(),
-                                itemCount: _categories.take(5).length,
-                                gridDelegate:
-                                    SliverGridDelegateWithFixedCrossAxisCount(
+                                  return GridView.builder(
+                                    shrinkWrap: true,
+                                    physics: const NeverScrollableScrollPhysics(),
+                                    itemCount: _categories.take(5).length,
+                                    gridDelegate:
+                                        SliverGridDelegateWithFixedCrossAxisCount(
                                       crossAxisCount: crossAxisCount,
                                       mainAxisSpacing: 12,
                                       crossAxisSpacing: 12,
                                       childAspectRatio: childAspectRatio,
                                     ),
-                                itemBuilder: (context, index) {
-                                  final category = _categories[index];
-                                  final String iconAsset = category['icon'] ?? 'assets/placeholder_category.png';
+                                    itemBuilder: (context, index) {
+                                      final category = _categories[index];
 
-                                  return GestureDetector(
-                                    onTap: () {
-                                      Navigator.push(
-                                        context,
-                                        MaterialPageRoute(
-                                          builder:
-                                              (context) =>
-                                                  CategoryProductsScreen(
-                                                    categoryTitle:
-                                                        category['label']
-                                                            ?.toString() ??
-                                                        '',
-                                                    categoryId:
-                                                        category['cat_id']
-                                                            ?.toString() ??
-                                                        '',
+                                      return GestureDetector(
+                                        onTap: () {
+                                          Navigator.push(
+                                            context,
+                                            MaterialPageRoute(
+                                              builder:
+                                                  (context) =>
+                                                      CategoryProductsScreen(
+                                                        categoryTitle:
+                                                            category['label']
+                                                                ?.toString() ??
+                                                            '',
+                                                        categoryId:
+                                                            category['cat_id']
+                                                                ?.toString() ??
+                                                            '',
+                                                      ),
+                                            ),
+                                          );
+                                        },
+                                        child: Container(
+                                          decoration: BoxDecoration(
+                                            color: cardBackgroundColor,
+                                            borderRadius: BorderRadius.circular(5),
+                                            boxShadow: [
+                                              BoxShadow(
+                                                color:
+                                                    isDarkMode
+                                                        ? Colors.transparent
+                                                        : const Color(0x1F1A1A1A),
+                                                blurRadius: 4,
+                                                offset: const Offset(2, 2),
+                                              ),
+                                            ],
+                                          ),
+                                          child: Padding(
+                                            padding: const EdgeInsets.all(4.0),
+                                            child: Column(
+                                              mainAxisAlignment:
+                                                  MainAxisAlignment.center,
+                                              children: [
+                                                Expanded(
+                                                  flex: 3,
+                                                  child: LayoutBuilder(
+                                                    builder: (context, constraints) {
+                                                      final double imgSize = constraints.maxWidth < constraints.maxHeight
+                                                          ? constraints.maxWidth * 0.8
+                                                          : constraints.maxHeight * 0.8;
+                                                      return Center(
+                                                        child: Builder(
+                                                          builder: (context) {
+                                                            final String catId = category['cat_id']?.toString() ?? '';
+                                                            final List<Product> catProducts = ProductService.getAllProducts()
+                                                                .where((p) => p.categoryId == catId)
+                                                                .toList();
+                                                            final String thumbUrl = catProducts.isNotEmpty
+                                                                ? _getEffectiveImageUrl(catProducts.first.imageUrl)
+                                                                : (category['thumbnail']?.toString() ?? '');
+                                                            if (thumbUrl.isNotEmpty) {
+                                                              return OptimizedImage(
+                                                                imageUrl: thumbUrl,
+                                                                width: imgSize,
+                                                                height: imgSize,
+                                                                fit: BoxFit.contain,
+                                                              );
+                                                            }
+                                                            return Shimmer.fromColors(
+                                                              baseColor: Colors.grey[300]!,
+                                                              highlightColor: Colors.grey[100]!,
+                                                              child: Container(
+                                                                width: imgSize * 0.8,
+                                                                height: imgSize * 0.8,
+                                                                decoration: const BoxDecoration(
+                                                                  color: Colors.white,
+                                                                  shape: BoxShape.circle,
+                                                                ),
+                                                              ),
+                                                            );
+                                                          },
+                                                        ),
+                                                      );
+                                                    },
                                                   ),
+                                                ),
+                                                const SizedBox(height: 2),
+                                                Flexible(
+                                                  flex: 1,
+                                                  child: Center(
+                                                    child: Text(
+                                                      category['label']?.toString() ?? 'CATEGORY',
+                                                      textAlign: TextAlign.center,
+                                                      style: GoogleFonts.poppins(
+                                                        fontSize: 10,
+                                                        fontWeight: FontWeight.bold,
+                                                        color: textColor,
+                                                      ),
+                                                      maxLines: 2,
+                                                      overflow: TextOverflow.ellipsis,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
                                         ),
                                       );
                                     },
-                                    child: Container(
-                                      decoration: BoxDecoration(
-                                        color: cardBackgroundColor,
-                                        borderRadius: BorderRadius.circular(5),
-                                        boxShadow: [
-                                          BoxShadow(
-                                            color:
-                                                isDarkMode
-                                                    ? Colors.transparent
-                                                    : const Color(0x1F1A1A1A),
-                                            blurRadius: 4,
-                                            offset: const Offset(2, 2),
-                                          ),
-                                        ],
-                                      ),
-                                      child: Padding(
-                                        padding: const EdgeInsets.all(6.0),
-                                        child: Column(
-                                          mainAxisAlignment:
-                                              MainAxisAlignment.center,
-                                          children: [
-                                             Expanded(
-                                               child: LayoutBuilder(
-                                                 builder: (context, constraints) {
-                                                   final double imgSize = constraints.maxWidth < constraints.maxHeight
-                                                       ? constraints.maxWidth * 0.7 // Slightly smaller for icons
-                                                       : constraints.maxHeight * 0.7;
-                                                   return Center(
-                                                      child: Builder(
-                                                        builder: (context) {
-                                                          // Get the first product image for this category
-                                                          final String catId = category['cat_id']?.toString() ?? '';
-                                                          final List<Product> catProducts = ProductService.getAllProducts()
-                                                              .where((p) => p.categoryId == catId)
-                                                              .toList();
-                                                          final String thumbUrl = catProducts.isNotEmpty
-                                                              ? _getEffectiveImageUrl(catProducts.first.imageUrl)
-                                                              : (category['thumbnail']?.toString() ?? '');
-                                                          if (thumbUrl.isNotEmpty) {
-                                                            return OptimizedImage(
-                                                              imageUrl: thumbUrl,
-                                                              width: imgSize,
-                                                              height: imgSize,
-                                                              fit: BoxFit.contain,
-                                                            );
-                                                          }
-                                                          return Shimmer.fromColors(
-                                                            baseColor: Colors.grey[300]!,
-                                                            highlightColor: Colors.grey[100]!,
-                                                            child: Container(
-                                                              width: imgSize * 0.8,
-                                                              height: imgSize * 0.8,
-                                                              decoration: const BoxDecoration(
-                                                                color: Colors.white,
-                                                                shape: BoxShape.circle,
-                                                              ),
-                                                            ),
-                                                          );
-                                                        },
-                                                      ),
-                                                    );
-                                                 },
-                                               ),
-                                             ),
-                                             const SizedBox(height: 4),
-                                            Padding(
-                                              padding: const EdgeInsets.symmetric(
-                                                horizontal: 2.0,
-                                              ),
-                                              child: Text(
-                                                category['label']?.toString() ??
-                                                    '',
-                                                textAlign: TextAlign.center,
-                                                style: GoogleFonts.poppins(
-                                                  fontSize: 11,
-                                                  fontWeight: FontWeight.w600,
-                                                  color: textColor,
-                                                ),
-                                                maxLines: 2,
-                                                overflow: TextOverflow.ellipsis,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
                                   );
                                 },
                               );
@@ -1633,61 +1632,46 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 const SizedBox(height: 10),
                 SizedBox(
                   height: 22.h < 220 ? 220 : 22.h,
-                  child:
-                      _newOnSmmPowerSolutionsItems.isEmpty
-                          ? ListView.builder(
-                            scrollDirection: Axis.horizontal,
-                            padding: const EdgeInsets.only(left: 12, right: 12),
-                            itemCount: 6,
-                            itemBuilder: (context, index) {
-                              return _buildShimmerProductTile(
-                                width: 150,
+                  child: Consumer<ProductService>(
+                    builder: (context, productService, child) {
+                      final newItems = ProductService.getAllProducts().reversed.take(10).toList();
+                      
+                      if (newItems.isEmpty) {
+                        return ListView.builder(
+                          scrollDirection: Axis.horizontal,
+                          padding: const EdgeInsets.only(left: 12, right: 12),
+                          itemCount: 6,
+                          itemBuilder: (context, index) {
+                            return _buildShimmerProductTile(
+                              width: 150,
+                              isDarkMode: isDarkMode,
+                            );
+                          },
+                        );
+                      }
+                      
+                      return ListView.builder(
+                        scrollDirection: Axis.horizontal,
+                        padding: const EdgeInsets.only(left: 12, right: 12),
+                        itemCount: newItems.length,
+                        itemBuilder: (context, index) {
+                          final product = newItems[index];
+                          return Padding(
+                            padding: const EdgeInsets.only(right: 12),
+                            child: ChangeNotifierProvider<Product>.value(
+                              value: product,
+                              child: _buildProductTile(
+                                context,
+                                product,
+                                tileWidth: 150,
                                 isDarkMode: isDarkMode,
-                              );
-                            },
-                          )
-                          : ListView.builder(
-                            scrollDirection: Axis.horizontal,
-                            padding: const EdgeInsets.only(left: 12, right: 12),
-                            itemCount: _newOnSmmPowerSolutionsItems.length,
-                            itemBuilder: (context, index) {
-                              final product =
-                                  _newOnSmmPowerSolutionsItems[index];
-                              return Padding(
-                                padding: const EdgeInsets.only(right: 12),
-                                child: SizedBox(
-                                  width: 150,
-                                  child: ChangeNotifierProvider<Product>.value(
-                                    value: product,
-                                    child: GestureDetector(
-                                      onTap: () {
-                                        final categoryId =
-                                            _getCategoryIdFromProduct(product);
-                                        if (categoryId.isNotEmpty) {
-                                          Navigator.push(
-                                            context,
-                                            MaterialPageRoute(
-                                              builder:
-                                                  (context) =>
-                                                      ProductDetailPage(
-                                                        product: product,
-                                                      ),
-                                            ),
-                                          );
-                                        }
-                                      },
-                                      child: _buildProductTile(
-                                        context,
-                                        product,
-                                        tileWidth: 150,
-                                        isDarkMode: isDarkMode,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
+                              ),
+                            ),
+                          );
+                        },
+                      );
+                    },
+                  ),
                 ),
 
                 const SizedBox(height: 30),
@@ -1773,85 +1757,81 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         isDarkMode ? Colors.grey[700]! : Colors.grey.shade300;
     final Color orangeColor = const Color(0xff39C048);
 
-    return Container(
-      width: tileWidth,
-      margin: const EdgeInsets.only(bottom: 3),
-      decoration: BoxDecoration(
-        color: cardBackgroundColor,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: borderColor),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: GestureDetector(
-              onTap: () {
-                final categoryId = _getCategoryIdFromProduct(product);
-                if (categoryId.isNotEmpty) {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (context) => ProductDetailPage(product: product),
-                    ),
-                  );
-                }
-              },
+    return GestureDetector(
+      onTap: () {
+        Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (context) => ProductDetailPage(product: product),
+          ),
+        );
+      },
+      child: Container(
+        width: tileWidth,
+        margin: const EdgeInsets.only(bottom: 3),
+        decoration: BoxDecoration(
+          color: cardBackgroundColor,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: borderColor),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
               child: Container(
                 width: double.infinity,
-                decoration: BoxDecoration(
-                borderRadius: BorderRadius.vertical(top: Radius.circular(10)),
-              ),
-              child: Stack(
-                children: [
-                  Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(8.0),
+                decoration: const BoxDecoration(
+                  borderRadius: BorderRadius.vertical(top: Radius.circular(10)),
+                ),
+                child: Stack(
+                  children: [
+                    Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(8.0),
                         child: OptimizedImage(
                           imageUrl: _getEffectiveImageUrl(product.imageUrl),
                           fit: BoxFit.contain,
                           width: double.infinity,
                           height: double.infinity,
                         ),
+                      ),
                     ),
-                  ),
-                  Positioned(
-                    top: 6,
-                    right: 6,
-                    child: Consumer<WishlistModel>(
-                      builder: (context, wishlist, child) {
-                        final isFavorite = wishlist.containsItem(
-                          product.selectedUnit.proId,
-                        );
+                    Positioned(
+                      top: 6,
+                      right: 6,
+                      child: Consumer<WishlistModel>(
+                        builder: (context, wishlist, child) {
+                          final isFavorite = wishlist.containsItem(
+                            product.selectedUnit.proId,
+                          );
 
-                        return GestureDetector(
-                          onTap: () async {
-                            final success = await wishlist.toggleItem(product);
-                          },
-                          child: Container(
-                            padding: const EdgeInsets.all(6),
-                            decoration: BoxDecoration(
-                              color: Colors.white.withOpacity(0.9),
-                              shape: BoxShape.circle,
+                          return GestureDetector(
+                            onTap: () async {
+                              final success = await wishlist.toggleItem(product);
+                            },
+                            child: Container(
+                              padding: const EdgeInsets.all(6),
+                              decoration: BoxDecoration(
+                                color: Colors.white.withOpacity(0.9),
+                                shape: BoxShape.circle,
+                              ),
+                              child: Icon(
+                                isFavorite
+                                    ? Icons.favorite
+                                    : Icons.favorite_border,
+                                color: isFavorite ? Colors.red : Colors.grey,
+                                size: 18,
+                              ),
                             ),
-                            child: Icon(
-                              isFavorite
-                                  ? Icons.favorite
-                                  : Icons.favorite_border,
-                              color: const Color(0xff39C048),
-                              size: 18,
-                            ),
-                          ),
-                        );
-                      },
+                          );
+                        },
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
-          ),
-          ),
           Padding(
             padding: const EdgeInsets.fromLTRB(8, 1, 6, 8),
             child: Consumer<Product>(
@@ -1922,6 +1902,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             ),
           ),
         ],
+        ),
       ),
     );
   }

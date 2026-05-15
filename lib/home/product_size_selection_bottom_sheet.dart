@@ -32,7 +32,7 @@ class _ProductSizeSelectionBottomSheetState extends State<ProductSizeSelectionBo
 
   String _getEffectiveImageUrl(String rawImageUrl) {
     if (rawImageUrl.isEmpty ||
-        rawImageUrl == 'https://sgserp.in/erp/api/' ||
+        rawImageUrl == 'https://erpsmart.in/total/' ||
         (Uri.tryParse(rawImageUrl)?.isAbsolute != true && !rawImageUrl.startsWith('assets/'))) {
       return ProductService.getRandomValidImageUrl();
     }
@@ -42,10 +42,10 @@ class _ProductSizeSelectionBottomSheetState extends State<ProductSizeSelectionBo
   @override
   Widget build(BuildContext context) {
     final Color textColor = widget.isDarkMode ? Colors.white : const Color(0xff1A1A1A);
-    final Color cardColor = widget.isDarkMode ? Colors.grey[900]! : Colors.white;
-    final Color borderColor = widget.isDarkMode ? Colors.grey[700]! : Colors.grey.shade300;
+    final Color cardColor = widget.isDarkMode ? (Colors.grey[900] ?? Colors.black) : Colors.white;
+    final Color borderColor = widget.isDarkMode ? (Colors.grey[700] ?? Colors.grey) : Colors.grey.shade300;
     final Color orangeColor = const Color(0xff39C048);
-    final Color backgroundColor = widget.isDarkMode ? Colors.grey[800]! : Colors.white;
+    final Color backgroundColor = widget.isDarkMode ? (Colors.grey[800] ?? Colors.black) : Colors.white;
 
     return Container(
       decoration: BoxDecoration(
@@ -211,10 +211,10 @@ class _ProductSizeSelectionBottomSheetState extends State<ProductSizeSelectionBo
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
-                    if (_selectedSize!.sellingPrice != null &&
-                        _selectedSize!.sellingPrice != _selectedSize!.price)
+                    if (_selectedSize?.sellingPrice != null &&
+                        _selectedSize?.sellingPrice != _selectedSize?.price)
                       Text(
-                        '₹ ${_selectedSize!.price.toStringAsFixed(2)}',
+                        '₹ ${(_selectedSize?.price ?? 0.0).toStringAsFixed(2)}',
                         style: GoogleFonts.poppins(
                           fontSize: 14,
                           color: Colors.grey,
@@ -222,7 +222,7 @@ class _ProductSizeSelectionBottomSheetState extends State<ProductSizeSelectionBo
                         ),
                       ),
                     Text(
-                      '₹ ${(_selectedSize!.sellingPrice ?? _selectedSize!.price).toStringAsFixed(2)}',
+                      '₹ ${(_selectedSize?.sellingPrice ?? _selectedSize?.price ?? 0.0).toStringAsFixed(2)}',
                       style: GoogleFonts.poppins(
                         fontSize: 18,
                         color: orangeColor,

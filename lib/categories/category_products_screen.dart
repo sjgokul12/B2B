@@ -272,7 +272,7 @@ class _CategoryProductsScreenState extends State<CategoryProductsScreen> {
 
   String _getEffectiveImageUrl(String rawImageUrl) {
     if (rawImageUrl.isEmpty ||
-        rawImageUrl == 'https://sgserp.in/erp/api/' ||
+        rawImageUrl == 'https://erpsmart.in/total/' ||
         (Uri.tryParse(rawImageUrl)?.isAbsolute != true &&
             !rawImageUrl.startsWith('assets/'))) {
       return ProductService.getRandomValidImageUrl();
@@ -887,7 +887,7 @@ class _CategoryProductsScreenState extends State<CategoryProductsScreen> {
                                 ),
                                 child: Icon(
                                   isFavorite ? Icons.favorite : Icons.favorite_border,
-                                  color: const Color(0xff39C048),
+                                  color: isFavorite ? Colors.red : Colors.grey,
                                   size: 20,
                                 ),
                               ),

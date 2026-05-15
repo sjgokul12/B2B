@@ -19,6 +19,10 @@ class ProductService extends ChangeNotifier {
       []; // List to store valid API image URLs
   static final Random _random =
       Random(); // Random instance for selecting image URLs
+  
+  // NEW: Cached Ads and Deals
+  static List<Ad> _cachedAds = [];
+  static List<Deal> _cachedDeals = [];
 
   // NEW: Wishlist variables
   static List<String> _wishlistProductIds = [];
@@ -107,7 +111,7 @@ class ProductService extends ChangeNotifier {
   }
 
   // Check network connectivity
-  Future<bool> _hasNetwork() async {
+  static Future<bool> _hasNetwork() async {
     try {
       final connectivityResult = await Connectivity().checkConnectivity();
       return connectivityResult != ConnectivityResult.none;
@@ -118,7 +122,7 @@ class ProductService extends ChangeNotifier {
   }
 
   // Check if cache is valid
-  Future<bool> _isCacheValid(SharedPreferences prefs) async {
+  static Future<bool> _isCacheValid(SharedPreferences prefs) async {
     final timestamp = prefs.getString(_cacheTimestampKey);
     if (timestamp == null) return false;
     final cacheTime = DateTime.parse(timestamp);
@@ -132,12 +136,19 @@ class ProductService extends ChangeNotifier {
   }
 
   // Save to cache
-  Future<void> _saveToCache() async {
+  static Future<void> _saveToCache() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final productsJson = _allProducts.map((p) => p.toJson()).toList();
       await prefs.setString(_productsCacheKey, json.encode(productsJson));
       await prefs.setString(_categoriesCacheKey, json.encode(_allCategories));
+      
+      // Cache Ads and Deals
+      final adsJson = _cachedAds.map((a) => a.toJson()).toList();
+      await prefs.setString('cached_ads', json.encode(adsJson));
+      final dealsJson = _cachedDeals.map((d) => d.toJson()).toList();
+      await prefs.setString('cached_deals', json.encode(dealsJson));
+
       await prefs.setString(
         _cacheTimestampKey,
         DateTime.now().toIso8601String(),
@@ -151,7 +162,7 @@ class ProductService extends ChangeNotifier {
   }
 
   // Load from cache
-  Future<bool> _loadFromCache() async {
+  static Future<bool> _loadFromCache() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final productsJson = prefs.getString(_productsCacheKey);
@@ -179,6 +190,20 @@ class ProductService extends ChangeNotifier {
       _allCategories = categoriesData
           .map((item) => Map<String, dynamic>.from(item as Map))
           .toList();
+
+      // Load Ads from cache
+      final adsJson = prefs.getString('cached_ads');
+      if (adsJson != null) {
+        final List<dynamic> decodedAds = json.decode(adsJson);
+        _cachedAds = decodedAds.map((item) => Ad.fromJson(item)).toList();
+      }
+
+      // Load Deals from cache
+      final dealsJson = prefs.getString('cached_deals');
+      if (dealsJson != null) {
+        final List<dynamic> decodedDeals = json.decode(dealsJson);
+        _cachedDeals = decodedDeals.map((item) => Deal.fromJson(item)).toList();
+      }
 
       // FIX: Populate _validImageUrls with unique image URLs only
       _validImageUrls.clear();
@@ -218,6 +243,13 @@ class ProductService extends ChangeNotifier {
     } catch (e) {
       debugPrint('ProductService: Error during preloading: $e');
     }
+  }
+
+  // Static initialization to be called before runApp
+  static Future<void> initializeStatic() async {
+    debugPrint('ProductService: Static Initialization...');
+    await _initWishlist();
+    await _loadFromCache();
   }
 
   // Initialize method to handle API disconnection and initial data loading
@@ -283,8 +315,11 @@ class ProductService extends ChangeNotifier {
   // FIXED: Method to fetch products for ALL categories and populate _allProducts
   static Future<void> _fetchProductsForAllCategories() async {
     debugPrint('ProductService: Starting _fetchProductsForAllCategories...');
-    _allProducts.clear();
-    _validImageUrls.clear();
+    
+    // Create temporary storage to avoid clearing the main list and causing UI flicker
+    final List<Product> tempProducts = [];
+    final Set<String> tempValidImageUrls = {};
+    
     final Set<String> seenProductMainIds = {}; // For main product IDs
     final Set<int> seenProIds = {}; // For individual product size IDs
     final Set<String> seenImageUrls = {}; // NEW: Track unique image URLs
@@ -338,12 +373,12 @@ class ProductService extends ChangeNotifier {
               final uniqueProduct = product.copyWith(
                 availableSizes: uniqueSizes,
               );
-              _allProducts.add(uniqueProduct);
+              tempProducts.add(uniqueProduct);
 
               // FIX: Only add unique image URLs
               if (isValidImageUrl(product.imageUrl) && !seenImageUrls.contains(product.imageUrl)) {
                 seenImageUrls.add(product.imageUrl);
-                _validImageUrls.add(product.imageUrl);
+                tempValidImageUrls.add(product.imageUrl);
               }
             }
           }
@@ -354,6 +389,12 @@ class ProductService extends ChangeNotifier {
         );
       }
     }));
+
+    // Update the main lists only after ALL fetches are complete
+    _allProducts = tempProducts;
+    _validImageUrls.clear();
+    _validImageUrls.addAll(tempValidImageUrls);
+
     debugPrint(
       'ProductService: Finished _fetchProductsForAllCategories. Total products: ${_allProducts.length}',
     );
@@ -549,6 +590,7 @@ static Future<List<Ad>> fetchAds() async {
       final Map<String, dynamic> responseData = json.decode(response.body);
       if (responseData['error'] == false && responseData['deals'] is List) {
         final List<dynamic> rawAdsData = responseData['deals'];
+        ads = []; // Clear current list to populate fresh
         for (var item in rawAdsData) {
           // Create Ad object matching your actual Ad model
           ads.add(Ad(
@@ -557,6 +599,8 @@ static Future<List<Ad>> fetchAds() async {
             banner: item['ad'] as String,
           ));
         }
+        _cachedAds = ads; // Update static cache
+        _saveToCache(); // Persist to local storage
         debugPrint(
           'ProductService: Successfully parsed ${ads.length} ads from API (type=1020).',
         );
@@ -583,8 +627,17 @@ static Future<List<Ad>> fetchAds() async {
       'ProductService: Unexpected error fetching Ads (type=1020): $e. Returning empty list.',
     );
   }
+  
+  // If API failed but we have cached ads, return them
+  if (ads.isEmpty && _cachedAds.isNotEmpty) {
+    return _cachedAds;
+  }
+  
   return ads;
 }
+
+static List<Ad> getCachedAds() => _cachedAds;
+static List<Deal> getCachedDeals() => _cachedDeals;
   
   
   
@@ -710,6 +763,8 @@ static Future<List<Deal>> fetchDealsOfTheDay() async {
             }
           }
         }
+        _cachedDeals = deals; // Update static cache
+        _saveToCache(); // Persist to local storage
         debugPrint(
           'ProductService: Successfully parsed ${deals.length} deals from API (type=1021).',
         );
@@ -736,6 +791,12 @@ static Future<List<Deal>> fetchDealsOfTheDay() async {
       'ProductService: Unexpected error fetching Deals (type=1021): $e. Returning empty list.',
     );
   }
+
+  // If API failed but we have cached deals, return them
+  if (deals.isEmpty && _cachedDeals.isNotEmpty) {
+    return _cachedDeals;
+  }
+
   return deals;
 }
 
@@ -780,50 +841,60 @@ static Future<List<Deal>> fetchDealsOfTheDay() async {
         'ProductService: Response Status Code (type=1014): ${response.statusCode}',
       );
 
-      _allCategories.clear();
-
       if (response.statusCode == 200) {
         final Map<String, dynamic> apiResponse = json.decode(response.body);
 
         if (apiResponse['status'] == 'success' && apiResponse['data'] is List) {
+          final List<dynamic> categoriesData = apiResponse['data'];
+          final List<Map<String, dynamic>> tempCategories = [];
+
           // Map actual API category names to available local icon assets
-          for (var item in apiResponse['data'] as List) {
-            String categoryName =
-                (item['category'] as String)
-                    .trim(); // Trim to remove leading/trailing spaces
-            _allCategories.add({
-              'cat_id': item['cat_id'].toString(),
-              'label': categoryName,
+          final Map<String, String> categoryIconMapping = {
+            'ELECTRICAL': 'assets/elect.png',
+            'SOLAR': 'assets/solar_panel.png',
+            'BATTERY': 'assets/bat.png',
+            'SOLAR FAN': 'assets/solar_fan.png',
+            'SOLAR LIGHT': 'assets/solar_light.png',
+          };
+
+          for (var item in categoriesData) {
+            // Check multiple possible keys for category name
+            String catName = (item['cat_name'] ?? item['category'] ?? item['label'] ?? '').toString().trim();
+            String catId = item['cat_id']?.toString() ?? '';
+            
+            // If name is still empty, use a generic name or ID
+            if (catName.isEmpty) {
+              catName = 'Category $catId';
+            }
+
+            // Map the icon asset path based on category name
+            String iconPath = 'assets/placeholder_category.png';
+            categoryIconMapping.forEach((key, value) {
+              if (catName.toUpperCase().contains(key)) {
+                iconPath = value;
+              }
+            });
+
+            tempCategories.add({
+              'cat_id': catId,
+              'label': catName.toUpperCase(),
+              'icon': iconPath,
+              'thumbnail': item['thumbnail']?.toString() ?? '',
             });
           }
+          
+          _allCategories = tempCategories;
           debugPrint(
-            'ProductService: Successfully parsed ${_allCategories.length} categories from API (type=1014).',
+            'ProductService: Successfully loaded ${_allCategories.length} categories.',
           );
-        } else {
-          debugPrint(
-            'ProductService: Failed to load categories from API (type=1014): Invalid data format. Response: $apiResponse. Falling back to dummy categories.',
-          );
-          _loadDummyCategoriesFallback();
         }
-      } else {
-        debugPrint(
-          'ProductService: Failed to load categories from API (type=1014). Status code: ${response.statusCode}. Response: ${response.body}. Falling back to dummy categories.',
-        );
-        _loadDummyCategoriesFallback();
       }
     } on TimeoutException catch (_) {
-      debugPrint(
-        'ProductService: Request (type=1014) timed out. Loading dummy categories.',
-      );
-      _loadDummyCategoriesFallback();
+      debugPrint('ProductService: Request (type=1014) timed out.');
     } on http.ClientException catch (e) {
-      debugPrint(
-        'ProductService: Network error for type 1014: $e. Loading dummy categories.',
-      );
+      debugPrint('ProductService: Network error for type 1014: $e');
     } catch (e) {
-      debugPrint(
-        'ProductService: Unexpected error fetching categories for type 1014: $e. Loading dummy categories.',
-      );
+      debugPrint('ProductService: Unexpected error fetching categories for type 1014: $e');
     }
   }
 
@@ -908,7 +979,7 @@ static Future<List<Deal>> fetchDealsOfTheDay() async {
           {
             "pro_id": 100101,
             "size": "500 GRM",
-            "mrp": 500.0,
+            "mrp": 500.0, 
             "selling_price": 450.0,
           },
           {

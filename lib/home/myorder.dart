@@ -49,7 +49,7 @@ class _MyOrderState extends State<MyOrder> with SingleTickerProviderStateMixin {
 
   // Helper method to determine if a URL is valid for network image or if it's a local asset
   String _getEffectiveImageUrl(String rawImageUrl) {
-    if (rawImageUrl.isEmpty || rawImageUrl == 'https://sgserp.in/erp/api/' || (Uri.tryParse(rawImageUrl)?.isAbsolute != true && !rawImageUrl.startsWith('assets/'))) {
+    if (rawImageUrl.isEmpty || rawImageUrl == 'https://erpsmart.in/total/' || (Uri.tryParse(rawImageUrl)?.isAbsolute != true && !rawImageUrl.startsWith('assets/'))) {
       return ProductService.getRandomValidImageUrl();
     }
     return rawImageUrl;
@@ -856,7 +856,7 @@ class OrderCard extends StatelessWidget {
   // Helper method to determine if a URL is valid for network image or if it's a local asset
   String _getEffectiveImageUrlForOrderCard(String rawImageUrl) {
     if (rawImageUrl.isEmpty ||
-        rawImageUrl == 'https://sgserp.in/erp/api/' ||
+        rawImageUrl == 'https://erpsmart.in/total/' ||
         (Uri.tryParse(rawImageUrl)?.isAbsolute != true &&
             !rawImageUrl.startsWith('assets/'))) {
       return ProductService.getRandomValidImageUrl();

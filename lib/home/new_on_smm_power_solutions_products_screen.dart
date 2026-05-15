@@ -170,7 +170,7 @@ class _NewOnSmmPowerSolutionsProductsScreenState extends State<NewOnSmmPowerSolu
 
   String _getEffectiveImageUrl(String rawImageUrl) {
     if (rawImageUrl.isEmpty || 
-        rawImageUrl == 'https://sgserp.in/erp/api/' || 
+        rawImageUrl == 'https://erpsmart.in/total/' || 
         (Uri.tryParse(rawImageUrl)?.isAbsolute != true && !rawImageUrl.startsWith('assets/'))) {
       return ProductService.getRandomValidImageUrl();
     }

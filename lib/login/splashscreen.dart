@@ -2,7 +2,6 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:smm_power_solutions/login/kyc.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:smm_power_solutions/login/onprocess.dart';
 import 'package:smm_power_solutions/services/product_service.dart';
 import 'dart:async';
 import 'package:smm_power_solutions/login/login.dart';
@@ -17,6 +16,7 @@ import 'package:device_info_plus/device_info_plus.dart';
 import 'dart:io';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:smm_power_solutions/home/bottom.dart';
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
@@ -234,13 +234,14 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
 
     // Navigate based on login status AND KYC completion
     if (isLoggedIn) {
-      if (kycCompleted) { // NEW: Check if KYC is completed
+      if (kycCompleted) {
+        // User is logged in and KYC is already done, go directly to Home
         Navigator.pushReplacement(
           context,
-          MaterialPageRoute(builder: (_) => KycSplashScreen()),
+          MaterialPageRoute(builder: (_) => const Bot()),
         );
       } else {
-        // NEW: If logged in but KYC not completed, go to KYC screen
+        // Logged in but KYC not completed, go to KYC screen
         Navigator.pushReplacement(
           context,
           MaterialPageRoute(builder: (_) => kyc()),

@@ -1977,6 +1977,10 @@ String _fixImageUrl(String rawUrl) {
                                             'KYC Screen: KYC data submitted successfully',
                                           );
 
+                                          // ✅ Store KYC completion flag for persistent login
+                                          final prefs = await SharedPreferences.getInstance();
+                                          await prefs.setBool('kyc_completed', true);
+
                                           ScaffoldMessenger.of(
                                             context,
                                           ).showSnackBar(
